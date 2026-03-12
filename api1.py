@@ -19,13 +19,11 @@ curl -X POST http://127.0.0.1:8000/send-email \
 }'
 
 """
-
 import os
 import smtplib
 import logging
 from email.message import EmailMessage
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, EmailStr
+from fastapi import FastAPI, HTTPException, UploadFile, File, Form
 from dotenv import load_dotenv
 from typing import Optional
 import uvicorn
@@ -41,7 +39,6 @@ if not EMAIL_ADDRESS or not EMAIL_PASSWORD:
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-app = FastAPI()
 app = FastAPI()
 
 from fastapi.middleware.cors import CORSMiddleware
@@ -60,27 +57,39 @@ def home():
     return {"status": "running"}
 
 
-class EmailRequest(BaseModel):
-    subject: str
-    message: str
-    email: EmailStr
-    cc: Optional[EmailStr] = None
-
-
 @app.post("/send-email")
-def send_email(request: EmailRequest):
+async def send_email(
+    subject: str = Form(...),
+    message: str = Form(...),
+    email: str = Form(...),
+    cc: Optional[str] = Form(None),
+    attachment: Optional[UploadFile] = File(None)
+):
+
     msg = EmailMessage()
     msg["From"] = EMAIL_ADDRESS
-    msg["To"] = request.email
-    msg["Subject"] = request.subject
+    msg["To"] = email
+    msg["Subject"] = subject
 
-    recipients = [request.email]
+    recipients = [email]
 
-    if request.cc:
-        msg["Cc"] = request.cc
-        recipients.append(request.cc)
+    if cc:
+        msg["Cc"] = cc
+        recipients.append(cc)
 
-    msg.set_content(request.message)
+    msg.set_content(message)
+
+    # ---------- ATTACHMENT ----------
+    if attachment:
+        file_data = await attachment.read()
+
+        msg.add_attachment(
+            file_data,
+            maintype="application",
+            subtype="octet-stream",
+            filename=attachment.filename
+        )
+    # --------------------------------
 
     try:
         with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
@@ -95,6 +104,5 @@ def send_email(request: EmailRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-#  Add this at the end
 if __name__ == "__main__":
-    uvicorn.run("api1:app", host="127.0.0.1", port=8001, reload=True)
+    uvicorn.run("api1:app", host="127.0.0.1", port=8000, reload=True)
